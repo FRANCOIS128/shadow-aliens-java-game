@@ -5,46 +5,23 @@
 [![Build](https://img.shields.io/badge/build-Maven-blue.svg)](https://maven.apache.org/)
 [![Tests](https://img.shields.io/badge/tests-JUnit%205-success.svg)](https://junit.org/junit5/)
 
-A wave-based 2D space shooter written in Java on top of the
-[BAGEL](https://github.com/eleanor-em/bagel) game library. The player pilots a
-ship against successive waves of alien enemies, each with distinct movement and
-attack behaviour, while collecting power-ups and chasing a high score.
+Shadow Aliens is a 2D Java game built with the [BAGEL](https://github.com/eleanor-em/bagel) library. Switch between four weapons as you work through five waves and take on the final boss.
 
-The project started as a university OOP assignment and has been extended into a
-maintainable, tested, and packaged application: clean object-oriented design,
-a data-driven content pipeline, a JUnit 5 test suite, continuous integration,
-and a single runnable fat jar.
+**[Download v1.0.0](https://github.com/FRANCOIS128/shadow-aliens-java-game/releases/tag/v1.0.0)** · [Controls](#controls) · [Build from source](#getting-started)
+
+Download `shadow-aliens-1.0.0.zip` from the release page and unpack it. Run the game from the extracted folder with Java 21 or later. On macOS, use `java -XstartOnFirstThread -jar shadow-aliens.jar`. On Windows or Linux, use `java -jar shadow-aliens.jar`.
 
 ![Shadow Aliens gameplay](display.GIF)
 
----
-
 ## Highlights
 
-- **Polymorphic entity model** — a single update/render/prune loop drives every
-  enemy, projectile, power-up, and explosion, so new entity types slot in
-  without touching the game loop.
-- **Data-driven content** — every wave, enemy, power-up, position, timing, and
-  score value lives in `gameData.properties`. Designers can re-balance or add
-  content with zero code changes.
-- **Enum-as-factory** — `EnemyType` and `PowerUpType` build their own concrete
-  objects, removing `switch` statements from spawning logic.
-- **Screen state machine** — `StartScreen → BattleScreen → PauseScreen →
-  EndScreen` are decoupled behind a `GameScreen` interface and routed by a
-  `ScreenManager`.
-- **Deterministic dev-mode timescale** — speed up / slow down the entire
-  simulation by running the fixed-timestep simulation a variable number of
-  times per render frame.
-- **Persistent high-score leaderboard** — final scores are saved to disk and
-  the top results (plus a "new high score" banner) are shown on the end screen.
-- **Four switchable weapons** — cannon, three-way spread, rapid laser, and a
-  guided homing missile that smoothly steers toward the nearest enemy.
-- **Multi-hit boss fight** — a boss wave with a health pool, strafing movement,
-  and a downward bullet-fan attack.
-- **Tested & automated** — 49 unit tests covering the core logic, run on every
-  push via GitHub Actions, and a self-contained `java -jar` build.
+This started as a University of Melbourne object-oriented programming assignment. I extended it with a local high-score table and a packaged release. GitHub Actions runs 49 JUnit 5 tests for the game logic.
 
----
+- Edit `gameData.properties` to change wave timing, spawn positions and scoring without recompiling.
+- Projectiles, power-ups and explosions share an update and removal loop. Enemies also need a firing step.
+- Switching screens keeps the start menu, battle, pause and end states separate.
+- The cannon, spread shot, laser and homing missile each have their own firing rules.
+- Development controls let you slow down the simulation or skip to the boss to test a particular encounter.
 
 ## Tech stack
 
@@ -60,8 +37,7 @@ and a single runnable fat jar.
 
 ## Architecture
 
-The codebase is organised into focused packages, each with a single
-responsibility:
+Packages separate the game rules from drawing and input handling.
 
 ```
 game
@@ -185,8 +161,7 @@ If the data file is missing or unreadable the program prints
 
 ## Testing
 
-The suite focuses on the pure game logic that does not require a graphics
-context, so it runs headless in CI:
+The suite runs headless in CI and covers the following parts of the game.
 
 - `ScoreManager` — scoring rules and the zero-floor hit penalty
 - `TimeScaleController` — speed multipliers and slow-motion frame skipping
