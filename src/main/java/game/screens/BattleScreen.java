@@ -24,21 +24,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Properties;
 
-/**
- * The main gameplay screen. It owns the player, the live entity lists,
- * and the subsystems that handle scoring, waves, dev-mode timing, and
- * collisions, and delegates each frame's work to them. Polymorphism on
- * {@link GameEntity#update()} and {@link GameEntity#shouldBeRemoved}
- * means most entity types share a single update-and-prune loop
- * ({@link #updateAndPrune(List)}), so adding a new kind of moving entity
- * does not require a new bespoke loop here.
- *
- * <p>The dev-mode timescale is applied by running
- * {@link #simulateOneFrame(Input)} a variable number of times per drawn
- * frame, so every moving object — including the player ship — speeds up
- * or slows down together.
- */
+/** Handles key presses once per rendered frame and movement once per simulation step. */
 public class BattleScreen implements GameScreen {
+    private static final List<Keys> WEAPON_KEYS = List.of(Keys.NUM_1, Keys.NUM_2, Keys.NUM_3, Keys.NUM_4);
+
     private final Properties gameProps;
     private final double screenHeight;
     private final Player player;
@@ -54,7 +43,8 @@ public class BattleScreen implements GameScreen {
     private final HeadInfoDisplayRenderer hudRenderer;
 
     private boolean devInvincible;
-    private boolean wantToShoot;
+    // Slow motion can skip a simulation step. Keep the shot until the next one.
+    private boolean shotQueued;
 
     public BattleScreen(Properties gameProps, double screenWidth, double screenHeight) {
         this.gameProps = gameProps;
@@ -73,16 +63,10 @@ public class BattleScreen implements GameScreen {
         reset();
     }
 
-    /**
-     * Puts the battle back into a brand-new game state.
-     */
     public final void reset() {
-        wantToShoot = false;
+        shotQueued = false;
         devInvincible = false;
-        playerProjectiles.clear();
-        enemyProjectiles.clear();
-        enemies.clear();
-        powerUps.clear();
+        clearWaveEntities();
         explosions.clear();
         player.reset();
         timeScaleController.reset();
@@ -101,7 +85,7 @@ public class BattleScreen implements GameScreen {
         }
         handleWeaponSelection(input);
         if (input.wasPressed(Keys.SPACE) && player.canShoot()) {
-            wantToShoot = true;
+            shotQueued = true;
         }
         int simulationSteps = timeScaleController.nextSimulationStepsForRenderFrame();
         for (int step = 0; step < simulationSteps; step++) {
@@ -113,10 +97,6 @@ public class BattleScreen implements GameScreen {
         return ScreenState.BATTLE;
     }
 
-    /**
-     * Handles only the dev keys while the pause screen is open, without
-     * advancing the simulation.
-     */
     public ScreenState handleDevKeysWhilePaused(Input input) {
         return handleDebugKeys(input);
     }
@@ -137,16 +117,12 @@ public class BattleScreen implements GameScreen {
         return timeScaleController.getDisplayedTimescaleText();
     }
 
-    /**
-     * Gives the current score, used to seed the end screen and the
-     * persistent high-score leaderboard once the run finishes.
-     */
     public int getScore() {
         return scoreManager.getScore();
     }
 
     private ScreenState simulateOneFrame(Input input) {
-        handlePlayerInput(input);
+        player.handleHorizontalInput(input);
         player.update();
         handleShoot();
         waveManager.update(enemies, powerUps, gameProps);
@@ -177,17 +153,9 @@ public class BattleScreen implements GameScreen {
         return null;
     }
 
-    private void handlePlayerInput(Input input) {
-        player.handleHorizontalInput(input);
-    }
-
-    /**
-     * Lets the player switch weapons with the 1–4 number keys.
-     */
     private void handleWeaponSelection(Input input) {
-        Keys[] weaponKeys = {Keys.NUM_1, Keys.NUM_2, Keys.NUM_3, Keys.NUM_4};
-        for (int i = 0; i < weaponKeys.length; i++) {
-            if (input.wasPressed(weaponKeys[i])) {
+        for (int i = 0; i < WEAPON_KEYS.size(); i++) {
+            if (input.wasPressed(WEAPON_KEYS.get(i))) {
                 Weapon weapon = Weapon.fromSelection(i + 1);
                 if (weapon != null) {
                     player.selectWeapon(weapon);
@@ -197,22 +165,16 @@ public class BattleScreen implements GameScreen {
     }
 
     private void handleShoot() {
-        if (!wantToShoot) {
+        if (!shotQueued) {
             return;
         }
         if (player.canShoot()) {
             playerProjectiles.addAll(player.shoot(gameProps));
             player.startShootCooldown();
         }
-        wantToShoot = false;
+        shotQueued = false;
     }
 
-    /**
-     * Moves every entity one frame, fires any enemy bullets that are due,
-     * removes anything that has finished, and resolves collisions. Almost
-     * all of the per-list bookkeeping lives in {@link #updateAndPrune};
-     * only enemies need a custom loop because of their shooting hook.
-     */
     private void updateEntities() {
         updateEnemiesWithShooting();
         steerHomingProjectiles();
@@ -223,10 +185,6 @@ public class BattleScreen implements GameScreen {
         handleCollisions();
     }
 
-    /**
-     * Points every homing missile at the closest live enemy before the
-     * generic movement step runs.
-     */
     private void steerHomingProjectiles() {
         for (PlayerProjectile projectile : playerProjectiles) {
             if (projectile instanceof HomingProjectile homing) {
@@ -251,15 +209,10 @@ public class BattleScreen implements GameScreen {
         return nearest;
     }
 
-    /**
-     * Generic update-and-prune loop. Polymorphism on
-     * {@link GameEntity#update()} and {@link GameEntity#shouldBeRemoved}
-     * lets the same body handle projectiles, power-ups, and explosions.
-     */
-    private <T extends GameEntity> void updateAndPrune(List<T> entities) {
-        Iterator<T> iterator = entities.iterator();
+    private void updateAndPrune(List<? extends GameEntity> entities) {
+        var iterator = entities.iterator();
         while (iterator.hasNext()) {
-            T entity = iterator.next();
+            GameEntity entity = iterator.next();
             entity.update();
             if (entity.shouldBeRemoved(screenHeight)) {
                 iterator.remove();
@@ -267,11 +220,6 @@ public class BattleScreen implements GameScreen {
         }
     }
 
-    /**
-     * Same as {@link #updateAndPrune}, but also lets each enemy fire a
-     * projectile if it is due to. Kept separate so the generic loop stays
-     * generic.
-     */
     private void updateEnemiesWithShooting() {
         int waveFrame = waveManager.getCurrentFrame();
         Iterator<EnemyShip> iterator = enemies.iterator();
@@ -287,6 +235,7 @@ public class BattleScreen implements GameScreen {
         }
     }
 
+    // Resolve hits on ships before deflections. A projectile can score only once.
     private void handleCollisions() {
         collisionSystem.handlePlayerProjectileEnemyCollisions(
                 playerProjectiles, enemies, explosions, scoreManager);
@@ -300,29 +249,29 @@ public class BattleScreen implements GameScreen {
                 powerUps, player, scoreManager);
     }
 
-    /**
-     * Decides whether the run should keep going, end in a loss, or end in
-     * a win because the player has finished every wave.
-     */
     private ScreenState checkWaveStatus() {
         if (!player.isAlive()) {
             return ScreenState.END_LOSE;
         }
         if (waveManager.isCurrentWaveComplete(enemies, enemyProjectiles, powerUps)) {
             scoreManager.addWaveCompletedScore();
-            boolean hasMoreWaves = waveManager.moveToNextWave();
-            if (!hasMoreWaves) {
+            if (!waveManager.moveToNextWave()) {
                 return ScreenState.END_WIN;
             }
         }
         return ScreenState.BATTLE;
     }
 
-    private void skipToNextWave() {
+    // Existing explosions finish playing when skipping a wave. A full reset clears them too.
+    private void clearWaveEntities() {
         playerProjectiles.clear();
         enemyProjectiles.clear();
         enemies.clear();
         powerUps.clear();
+    }
+
+    private void skipToNextWave() {
+        clearWaveEntities();
         scoreManager.addWaveCompletedScore();
         waveManager.moveToNextWave();
     }
